@@ -21,14 +21,14 @@ app.innerHTML = `
     </header>
     <section class="workspace">
       <div class="editor panel">
-        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="correction-mode" type="button" aria-pressed="false">Correction mode</button><button id="shadow-mode" type="button" aria-pressed="false">Shadow mode</button></div>
+        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="rotation-correction" type="button" aria-pressed="true">Rotation correction</button><button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button></div>
         <div id="speed-settings" class="speed-settings">
-          <div><label for="word-spacing">Word spacing <output id="word-spacing-value">16 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="16"></div>
-          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">28 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="28"></div>
-          <div><label for="top-spacing">Top spacing <output id="top-spacing-value">70 px</output></label><input id="top-spacing" type="range" min="20" max="180" step="5" value="70"></div>
-          <div><label for="left-spacing">Left spacing <output id="left-spacing-value">112 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="112"></div>
+          <div><label for="word-spacing">Word spacing <output id="word-spacing-value">20 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="20"></div>
+          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">3 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="3"></div>
+          <div><label for="top-spacing">Top spacing <output id="top-spacing-value">115 px</output></label><input id="top-spacing" type="range" min="20" max="180" step="5" value="115"></div>
+          <div><label for="left-spacing">Left spacing <output id="left-spacing-value">111 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="111"></div>
         </div>
-        <div class="text-input-heading"><label for="text">Your text</label><div class="text-format-controls"><button id="size-down" type="button" aria-label="Make selected text smaller" title="Make selected text smaller">A−</button><button id="size-up" type="button" aria-label="Make selected text bigger" title="Make selected text bigger">A+</button></div></div>
+        <div class="text-input-heading"><label for="text">Your text</label></div>
         <div id="text" class="text-editor" contenteditable="plaintext-only" role="textbox" aria-label="Your text" aria-multiline="true" spellcheck="false">The quick brown fox jumps over the lazy dog.
 
 This is a handwriting sample generated with Longhand. Type anything you want in this box, then generate your pages.</div>
@@ -74,9 +74,9 @@ const $ = <T extends Element>(selector: string) => document.querySelector<T>(sel
 const textArea = $("#text") as HTMLDivElement;
 const styleSelect = $("#style") as HTMLSelectElement;
 const inkSelect = $("#ink") as HTMLSelectElement;
-const correctionModeButton = $("#correction-mode") as HTMLButtonElement;
+const rotationCorrectionButton = $("#rotation-correction") as HTMLButtonElement;
 const pairModeButton = $("#pair-mode") as HTMLButtonElement;
-const shadowModeButton = $("#shadow-mode") as HTMLButtonElement;
+const applyShadowButton = $("#apply-shadow") as HTMLButtonElement;
 const wordSpacing = $("#word-spacing") as HTMLInputElement;
 const wordSpacingValue = $("#word-spacing-value") as HTMLOutputElement;
 const lineSpacing = $("#line-spacing") as HTMLInputElement;
@@ -88,8 +88,6 @@ const leftSpacingValue = $("#left-spacing-value") as HTMLOutputElement;
 const backgroundPrevButton = $("#background-prev") as HTMLButtonElement;
 const backgroundNextButton = $("#background-next") as HTMLButtonElement;
 const backgroundName = $("#background-name") as HTMLSpanElement;
-const sizeDownButton = $("#size-down") as HTMLButtonElement;
-const sizeUpButton = $("#size-up") as HTMLButtonElement;
 const textSize = $("#text-size") as HTMLInputElement;
 const textSizeValue = $("#text-size-value") as HTMLOutputElement;
 const generateButton = $("#generate") as HTMLButtonElement;
@@ -120,9 +118,9 @@ let model: CalligrapherModel | null = null;
 let pages: PageDocument[] = [];
 let speedWords: SpeedWord[] | null = null;
 let speedTextSize = 1;
-let correctionMode = false;
+let rotationCorrection = true;
 let pairMode = true;
-let shadowMode = false;
+let applyShadow = false;
 let shadowAngle = 0;
 let backgroundMode = 0;
 let lastInk = inkSelect.value;
@@ -195,35 +193,22 @@ function redoDocument() {
   const next = redoStack.pop(); if (!next) return;
   undoStack.push(captureDocument()); restoreDocument(next);
 }
-function readEditorText(): { text: string; scales: number[]; editorScales: number[] } {
-  let text = ""; const scales: number[] = []; const editorScales: number[] = [];
+function readEditorText(): { text: string; scales: number[] } {
+  let text = ""; const scales: number[] = [];
   const walker = document.createTreeWalker(textArea, NodeFilter.SHOW_TEXT);
   let node: Node | null;
   while ((node = walker.nextNode())) {
     const value = node.nodeValue ?? "";
-    let scale = 1; let editorScale = 1; let foundScale = false; let foundEditorScale = false; let parent = node.parentElement;
-    while (parent && parent !== textArea && (!foundScale || !foundEditorScale)) {
+    let scale = 1; let foundScale = false; let parent = node.parentElement;
+    while (parent && parent !== textArea && !foundScale) {
       const localLevel = parent.getAttribute("data-local-level");
       if (localLevel !== null) { scale = 1 + 0.2 * Number(localLevel); foundScale = true; }
-      const editorLevel = parent.getAttribute("data-editor-level");
-      if (editorLevel !== null) { editorScale = 1 + 0.1 * Number(editorLevel); foundEditorScale = true; }
       parent = parent.parentElement;
     }
     text += value;
-    for (let i = 0; i < value.length; i++) { scales.push(scale); editorScales.push(editorScale); }
+    for (let i = 0; i < value.length; i++) scales.push(scale);
   }
-  return { text, scales, editorScales };
-}
-function textOffsetAt(node: Node, offset: number): number {
-  const range = document.createRange(); range.selectNodeContents(textArea); range.setEnd(node, offset);
-  return range.toString().length;
-}
-function unwrapScaleMarkers(node: Node) {
-  for (const child of Array.from(node.childNodes)) {
-    if (child instanceof HTMLElement && child.hasAttribute("data-local-level")) {
-      child.replaceWith(...Array.from(child.childNodes));
-    } else unwrapScaleMarkers(child);
-  }
+  return { text, scales };
 }
 function normalizeText(input: string, activeModel: CalligrapherModel): string {
   const replacements: Record<string, string> = { "’": "'", "‘": "'", "“": '"', "”": '"', "—": "-", "–": "-", "…": "...", "\u00a0": " " };
@@ -350,7 +335,7 @@ async function buildSpeedWords(
   inputScales: number[],
   style: number,
   groupSingles: boolean,
-  correctWords: boolean,
+  deskewWords: boolean,
   onProgress: (percent: number, message: string) => void,
 ): Promise<SpeedWord[]> {
   const tokens: Array<{ text: string; start: number; end: number; localScale: number; paragraphEnd: boolean }> = [...input.matchAll(/\S+/g)].map((match) => {
@@ -399,43 +384,62 @@ async function buildSpeedWords(
   let completed = 0;
   for (const token of groups) {
     const offsets = activeModel.write(token.text, { bias: 0.6, style, seed: seed + completed });
-    const line = alignLine(offsetsToLine(offsets));
+    const rawLine = offsetsToLine(offsets);
+    const line = deskewWords ? deskewWordLine(rawLine) : rawLine;
     const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 }));
     const baseline = Math.max(0, Math.min(layout.height, baselineInSvg(line)));
-    if (correctWords) {
-      onProgress(Math.round(completed / total * 88), `Checking word group ${completed + 1} of ${total}`);
-      await recognizeWordImage(await wordImageDataUrl(layout));
-    }
     output.push({
       id: nextWordId++, text: token.text, style, width: layout.width, height: layout.height, baseline, body: layout.body,
       paragraphEnd: token.paragraphEnd, localScale: token.localScale, postScale: 1, offsetX: 0, offsetY: 0, rotation: 0,
     });
     completed++;
-    onProgress(Math.round(completed / total * 88), `${correctWords ? "Checking" : "Drawing"} word groups · ${completed} of ${total}`);
+    onProgress(Math.round(completed / total * 88), `Drawing word groups · ${completed} of ${total}`);
     if (completed % 8 === 0) await yieldToBrowser();
   }
   onProgress(90, "Placing words on pages...");
   return output;
 }
-async function wordImageDataUrl(layout: { width: number; height: number; body: string }): Promise<string> {
-  const scale = 2;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(layout.width * scale)}" height="${Math.ceil(layout.height * scale)}" viewBox="0 0 ${layout.width} ${layout.height}"><rect width="100%" height="100%" fill="#ffffff"/>${layout.body}</svg>`;
-  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
-  try {
-    const image = new Image(); image.src = url; await image.decode();
-    const canvas = document.createElement("canvas"); canvas.width = Math.ceil(layout.width * scale); canvas.height = Math.ceil(layout.height * scale);
-    const context = canvas.getContext("2d"); if (!context) throw new Error("Could not prepare a word image for checking.");
-    context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/png");
-  } finally { URL.revokeObjectURL(url); }
+function deskewWordLine(line: ReturnType<typeof offsetsToLine>): ReturnType<typeof offsetsToLine> {
+  const points = line.strokes.flatMap((stroke) => stroke.points).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+  if (points.length < 12) return line;
+  const minX = Math.min(...points.map(([x]) => x)); const maxX = Math.max(...points.map(([x]) => x));
+  const width = maxX - minX;
+  if (width <= 1) return line;
+  const binCount = Math.max(4, Math.min(64, Math.ceil(width / 8)));
+  const bins = Array.from({ length: binCount }, () => [] as number[]);
+  for (const [x, y] of points) bins[Math.min(binCount - 1, Math.floor((x - minX) / width * binCount))].push(y);
+  const samples = bins.map((bin, index) => ({ bin, index })).filter(({ bin }) => bin.length >= 2).map(({ bin, index }) => {
+    bin.sort((a, b) => a - b);
+    return [minX + (index + 0.5) * width / binCount, bin[Math.floor((bin.length - 1) * 0.72)]] as const;
+  });
+  if (samples.length < 4) return line;
+  const fit = (weights: number[]) => {
+    const total = weights.reduce((sum, value) => sum + value, 0);
+    const meanX = samples.reduce((sum, point, index) => sum + point[0] * weights[index], 0) / total;
+    const meanY = samples.reduce((sum, point, index) => sum + point[1] * weights[index], 0) / total;
+    const xx = samples.reduce((sum, point, index) => sum + weights[index] * (point[0] - meanX) ** 2, 0);
+    const xy = samples.reduce((sum, point, index) => sum + weights[index] * (point[0] - meanX) * (point[1] - meanY), 0);
+    return { slope: xx > 1e-8 ? xy / xx : 0, intercept: meanY - (xx > 1e-8 ? xy / xx : 0) * meanX };
+  };
+  let weights = samples.map(() => 1); let regression = fit(weights);
+  for (let iteration = 0; iteration < 6; iteration++) {
+    const residuals = samples.map(([x, y]) => Math.abs(y - regression.slope * x - regression.intercept));
+    const sortedResiduals = [...residuals].sort((a, b) => a - b);
+    const scale = Math.max(0.75, sortedResiduals[Math.floor(sortedResiduals.length / 2)] * 1.4826);
+    const huberLimit = 1.5 * scale;
+    weights = residuals.map((residual) => residual <= huberLimit ? 1 : huberLimit / residual);
+    regression = fit(weights);
+  }
+  const angle = Math.max(-12, Math.min(12, Math.atan(regression.slope) * 180 / Math.PI)) * Math.PI / 180;
+  if (Math.abs(angle) < 0.25 * Math.PI / 180) return line;
+  const cos = Math.cos(angle); const sin = Math.sin(angle);
+  const centerX = points.reduce((sum, [x]) => sum + x, 0) / points.length;
+  const centerY = points.reduce((sum, [, y]) => sum + y, 0) / points.length;
+  return { strokes: line.strokes.map((stroke) => ({ points: stroke.points.map(([x, y]) => {
+    const dx = x - centerX; const dy = y - centerY;
+    return [centerX + dx * cos + dy * sin, centerY + dy * cos - dx * sin] as [number, number];
+  }) })) };
 }
-async function recognizeWordImage(image: string): Promise<string> {
-  const response = await fetch("/api/verify-word", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) });
-  const result = await response.json() as { text?: string; error?: string };
-  if (!response.ok) throw new Error(result.error || `Word checking failed (HTTP ${response.status}).`);
-  return result.text ?? "";
-}
-function normalizeRecognizedWord(word: string): string { return word.toLocaleLowerCase().replace(/[^a-z0-9]/g, ""); }
 function composeSpeedPages(words: SpeedWord[], size: number, wordGap: number, lineGap: number, topMargin: number, leftMargin: number): PageDocument[] {
   const availableW = PAGE_W - leftMargin - 60;
   const bottomY = PAGE_H - MARGIN_BOTTOM;
@@ -542,8 +546,8 @@ function serializePage(page: PageDocument, hitTargets = false): string {
   const marquee = hitTargets && marqueeState?.changed
     ? `<rect class="marquee-selection" x="${Math.min(marqueeState.startX, marqueeState.currentX).toFixed(1)}" y="${Math.min(marqueeState.startY, marqueeState.currentY).toFixed(1)}" width="${Math.abs(marqueeState.currentX - marqueeState.startX).toFixed(1)}" height="${Math.abs(marqueeState.currentY - marqueeState.startY).toFixed(1)}"/>`
     : "";
-  const content = `${pageBackgroundSvg()}${words}${shadowMode ? `<rect width="100%" height="100%" fill="url(#shadow-gradient)"/>` : ""}`;
-  const shadowDefs = shadowMode ? shadowGradientSvg() : "";
+  const content = `${pageBackgroundSvg()}${words}${applyShadow ? `<rect width="100%" height="100%" fill="url(#shadow-gradient)"/>` : ""}`;
+  const shadowDefs = applyShadow ? shadowGradientSvg() : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${PAGE_W}" height="${PAGE_H}" viewBox="0 0 ${PAGE_W} ${PAGE_H}">${shadowDefs}${content}${selection}${marquee}</svg>`;
 }
 function renderOverlay() {
@@ -615,32 +619,6 @@ function trackRangeHistory(input: HTMLInputElement) {
   });
 }
 trackRangeHistory(textSize); trackRangeHistory(wordSpacing); trackRangeHistory(lineSpacing); trackRangeHistory(topSpacing); trackRangeHistory(leftSpacing);
-function adjustSelectedTextSize(amount: number) {
-  const selection = window.getSelection();
-  if (!selection?.rangeCount || !textArea.contains(selection.anchorNode)) return;
-  const range = selection.getRangeAt(0);
-  if (range.collapsed) return;
-  const { scales, editorScales } = readEditorText();
-  const start = textOffsetAt(range.startContainer, range.startOffset);
-  const end = textOffsetAt(range.endContainer, range.endOffset);
-  const selectedScales = scales.slice(start, end);
-  const selectedEditorScales = editorScales.slice(start, end);
-  const currentScale = selectedScales.length ? selectedScales.reduce((sum, value) => sum + value, 0) / selectedScales.length : 1;
-  const currentEditorScale = selectedEditorScales.length ? selectedEditorScales.reduce((sum, value) => sum + value, 0) / selectedEditorScales.length : 1;
-  const levelChange = Math.sign(amount);
-  const localLevel = Math.max(-4, Math.min(4, Math.round((currentScale - 1) / 0.2) + levelChange));
-  const editorLevel = Math.max(-4, Math.min(4, Math.round((currentEditorScale - 1) / 0.1) + levelChange));
-  const fragment = range.extractContents(); unwrapScaleMarkers(fragment);
-  const marker = document.createElement("span");
-  marker.dataset.localLevel = String(localLevel); marker.dataset.editorLevel = String(editorLevel);
-  marker.style.fontSize = `${100 + editorLevel * 10}%`;
-  marker.append(fragment); range.insertNode(marker);
-  selection.removeAllRanges(); const updatedRange = document.createRange(); updatedRange.selectNodeContents(marker); selection.addRange(updatedRange);
-}
-sizeDownButton.addEventListener("mousedown", (event) => event.preventDefault());
-sizeUpButton.addEventListener("mousedown", (event) => event.preventDefault());
-sizeDownButton.addEventListener("click", () => adjustSelectedTextSize(-0.2));
-sizeUpButton.addEventListener("click", () => adjustSelectedTextSize(0.2));
 function insertPlainText(value: string) {
   const selection = window.getSelection();
   if (!selection) return;
@@ -677,14 +655,14 @@ pairModeButton.addEventListener("click", () => {
   pairMode = !pairMode;
   pairModeButton.setAttribute("aria-pressed", String(pairMode));
 });
-correctionModeButton.addEventListener("click", () => {
-  correctionMode = !correctionMode;
-  correctionModeButton.setAttribute("aria-pressed", String(correctionMode));
+rotationCorrectionButton.addEventListener("click", () => {
+  rotationCorrection = !rotationCorrection;
+  rotationCorrectionButton.setAttribute("aria-pressed", String(rotationCorrection));
 });
-shadowModeButton.addEventListener("click", () => {
-  shadowMode = !shadowMode;
-  if (shadowMode) shadowAngle = Math.random() * 360;
-  shadowModeButton.setAttribute("aria-pressed", String(shadowMode));
+applyShadowButton.addEventListener("click", () => {
+  applyShadow = !applyShadow;
+  if (applyShadow) shadowAngle = Math.random() * 360;
+  applyShadowButton.setAttribute("aria-pressed", String(applyShadow));
   if (pages.length) renderCurrentPage();
 });
 wordSpacing.addEventListener("input", () => { updateSpacingOutputs(); reflowSpeedPages(); });
@@ -708,16 +686,15 @@ generateButton.addEventListener("click", async () => {
   if (!model) return;
   const beforeGeneration = captureDocument();
   generateButton.disabled = true; regenerateButton.disabled = true; downloadButton.disabled = true;
-  pairModeButton.disabled = true; correctionModeButton.disabled = true; shadowModeButton.disabled = true; wordSpacing.disabled = true; lineSpacing.disabled = true; topSpacing.disabled = true; leftSpacing.disabled = true; sizeDownButton.disabled = true; sizeUpButton.disabled = true;
+  pairModeButton.disabled = true; rotationCorrectionButton.disabled = true; applyShadowButton.disabled = true; wordSpacing.disabled = true; lineSpacing.disabled = true; topSpacing.disabled = true; leftSpacing.disabled = true;
   generationProgress.hidden = false; progressFill.style.width = "0%"; progressPercent.textContent = "0%";
   setStatus("Starting generation...");
   try {
     const report = (percent: number, message: string) => { progressFill.style.width = `${percent}%`; progressPercent.textContent = `${percent}%`; setStatus(message); };
     const editor = readEditorText();
-    speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, correctionMode, report);
+    speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, rotationCorrection, report);
     speedTextSize = Number(textSize.value) / 100;
     pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value), Number(topSpacing.value), Number(leftSpacing.value));
-    if (shadowMode) shadowAngle = Math.random() * 360;
     pushUndo(beforeGeneration);
     report(100, `Finished · ${pages.length} page${pages.length === 1 ? "" : "s"}`);
     currentPage = 0; selectedWordIds.clear();
@@ -725,8 +702,8 @@ generateButton.addEventListener("click", async () => {
     setStatus("");
   } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
   finally {
-    generateButton.disabled = false; pairModeButton.disabled = false; correctionModeButton.disabled = false; shadowModeButton.disabled = false;
-    wordSpacing.disabled = false; lineSpacing.disabled = false; topSpacing.disabled = false; leftSpacing.disabled = false; sizeDownButton.disabled = false; sizeUpButton.disabled = false;
+    generateButton.disabled = false; pairModeButton.disabled = false; rotationCorrectionButton.disabled = false; applyShadowButton.disabled = false;
+    wordSpacing.disabled = false; lineSpacing.disabled = false; topSpacing.disabled = false; leftSpacing.disabled = false;
     regenerateButton.disabled = !pages[currentPage]?.words.some((placed) => selectedWordIds.has(placed.word.id));
     downloadButton.disabled = pages.length === 0;
   }
@@ -851,9 +828,9 @@ async function regenerateSelectedWords() {
     setStatus(`Regenerating ${selected.length} word${selected.length === 1 ? "" : " groups"}...`);
     for (const placed of selected) {
       const offsets = model.write(placed.word.text, { bias: 0.6, style: placed.word.style, seed: Math.floor(Math.random() * 1_000_000) });
-      const line = alignLine(offsetsToLine(offsets));
+      const rawLine = offsetsToLine(offsets);
+      const line = rotationCorrection ? deskewWordLine(rawLine) : rawLine;
       const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 }));
-      if (correctionMode) await recognizeWordImage(await wordImageDataUrl(layout));
       placed.word.width = layout.width; placed.word.height = layout.height; placed.word.baseline = Math.max(0, Math.min(layout.height, baselineInSvg(line))); placed.word.body = layout.body;
       changed = true;
     }

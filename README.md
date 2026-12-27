@@ -24,7 +24,7 @@ Open the local address printed by Vite, usually `http://localhost:5173/`.
 1. Type or paste text in the left box.
 2. Choose a handwriting style and ink colour.
 3. Adjust **Text size**. Smaller values make the handwriting smaller and allow more characters per line; larger values make it bigger and wrap sooner. Line breaks are calculated from the measured handwriting width, not a fixed character count.
-4. **Pair mode** groups isolated single letters with a neighboring word before generation. Select text and use **A− / A+** to adjust its local size. The **Text size** slider scales the whole document; word spacing, line spacing, top spacing, and left spacing adjust the layout. Use the arrows above the preview to switch between blank and lined paper. **Correction mode** asks Gemini to check each generated word image once.
+4. **Pair mode** groups isolated single letters with a neighboring word before generation. **Rotation correction** deskews each generated word using an iteratively reweighted baseline fit. The **Text size** slider scales the whole document; word spacing, line spacing, top spacing, and left spacing adjust the layout. Use the arrows above the preview to switch between blank and lined paper. **Apply shadow** adds the same shadow to every page and its export.
 5. Click **Generate pages**. A percentage progress bar reports generation progress. Text automatically continues onto additional A4 pages when the current page runs out of vertical space.
 6. Click a word or pair to select it. Hold **Shift** and click to select more. Use **Regenerate** or **Ctrl+R** to redraw the selection; drag it to move it or use a corner handle to resize it.
 7. Use **Previous** and **Next** to inspect pages, and **− / +** or **Fit** to adjust the preview zoom.
@@ -37,8 +37,7 @@ Regenerating a word creates a separate handwriting run; it may not connect natur
 ## Notes
 
 - Page size is A4 portrait (794 × 1123 SVG units; PNG export at 2× resolution).
-- Normal generation happens in the browser. Correction Mode sends individual word images to Gemini for recognition. The Gemini key stays in the server-side Vercel function and is never included in client code.
-- Set `GEMINI_API_KEY` in the Vercel project's Environment Variables and redeploy to enable Correction Mode. For local use, run the Vercel function with `vercel dev` and keep the key in `.env.local`.
+- Normal generation happens in the browser.
 - The model's supported alphabet is limited. Unsupported characters are replaced with spaces.
 - The ZIP is assembled locally in the browser; no ZIP library or upload service is used.
 - The upstream project notes that the model weights and Calligrapher engine have separate licensing limitations. Review the upstream README before redistributing this project or its model assets: https://github.com/tmarkovski/longhand
