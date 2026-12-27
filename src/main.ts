@@ -24,7 +24,7 @@ app.innerHTML = `
         <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button></div>
         <div id="speed-settings" class="speed-settings">
           <div><label for="word-spacing">Word spacing <output id="word-spacing-value">8 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="8"></div>
-          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">0 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="0"></div>
+          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">5 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="5"></div>
           <div><label for="top-spacing">Top spacing <output id="top-spacing-value">115 px</output></label><input id="top-spacing" type="range" min="20" max="180" step="5" value="115"></div>
           <div><label for="left-spacing">Left spacing <output id="left-spacing-value">110 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="110"></div>
         </div>
@@ -599,7 +599,7 @@ function updateSpacingOutputs() {
 function reflowSpeedPages() {
   if (!speedWords) return;
   const previousPage = currentPage;
-  pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value), Number(topSpacing.value), Number(leftSpacing.value));
+  pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value) - 8, Number(topSpacing.value), Number(leftSpacing.value));
   const selectedPage = pages.findIndex((page) => page.words.some((placed) => selectedWordIds.has(placed.word.id)));
   currentPage = selectedPage >= 0 ? selectedPage : Math.min(previousPage, pages.length - 1);
   const visibleIds = new Set(pages[currentPage]?.words.map((placed) => placed.word.id) ?? []);
@@ -645,7 +645,7 @@ generateButton.addEventListener("click", async () => {
     const editor = readEditorText();
     speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, report);
     speedTextSize = Number(textSize.value) / 100;
-    pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value), Number(topSpacing.value), Number(leftSpacing.value));
+    pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value) - 8, Number(topSpacing.value), Number(leftSpacing.value));
     pushUndo(beforeGeneration);
     report(100, `Finished · ${pages.length} page${pages.length === 1 ? "" : "s"}`);
     currentPage = 0; selectedWordIds.clear();
