@@ -21,12 +21,12 @@ app.innerHTML = `
     </header>
     <section class="workspace">
       <div class="editor panel">
-        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button></div>
+        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button></div>
         <div id="speed-settings" class="speed-settings">
-          <div><label for="word-spacing">Word spacing <output id="word-spacing-value">6 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="6"></div>
-          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">2 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="2"></div>
+          <div><label for="word-spacing">Word spacing <output id="word-spacing-value">8 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="8"></div>
+          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">0 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="0"></div>
           <div><label for="top-spacing">Top spacing <output id="top-spacing-value">115 px</output></label><input id="top-spacing" type="range" min="20" max="180" step="5" value="115"></div>
-          <div><label for="left-spacing">Left spacing <output id="left-spacing-value">109 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="109"></div>
+          <div><label for="left-spacing">Left spacing <output id="left-spacing-value">110 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="110"></div>
         </div>
         <div class="text-input-heading"><label for="text">Your text</label></div>
         <div id="text" class="text-editor" contenteditable="plaintext-only" role="textbox" aria-label="Your text" aria-multiline="true" spellcheck="false">The quick brown fox jumps over the lazy dog.
@@ -43,7 +43,6 @@ This is a handwriting sample generated with Longhand. Type anything you want in 
         </div>
         <div class="actions">
           <button id="generate" class="primary" disabled>Generate pages</button>
-          <button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button>
           <button id="regenerate" type="button" title="Regenerate selected word or pair (Ctrl+R)" disabled>Regenerate</button>
           <button id="download" disabled>Download all pages (.zip)</button>
         </div>
@@ -57,7 +56,7 @@ This is a handwriting sample generated with Longhand. Type anything you want in 
         <div class="preview-head"><span>PAGE PREVIEW</span><span id="page-info">No pages yet</span></div>
         <div class="page-toolbar">
           <div class="page-controls"><button id="prev-page" disabled>← Previous</button><span id="page-number">Page 0 of 0</span><button id="next-page" disabled>Next →</button></div>
-          <div class="background-switcher" aria-label="Page background"><button id="background-prev" type="button" title="Previous background" aria-label="Previous background">←</button><span id="background-name">Blank</span><button id="background-next" type="button" title="Next background" aria-label="Next background">→</button></div>
+          <div class="background-switcher" aria-label="Page background"><button id="background-prev" type="button" title="Previous background" aria-label="Previous background">←</button><span id="background-name">Lined</span><button id="background-next" type="button" title="Next background" aria-label="Next background">→</button></div>
           <div class="zoom-controls" aria-label="Page zoom controls"><button id="zoom-out" type="button" title="Zoom out" disabled>−</button><span id="zoom-level">100%</span><button id="zoom-in" type="button" title="Zoom in" disabled>+</button><button id="zoom-fit" type="button" disabled>Fit</button></div>
         </div>
         <div class="paper-wrap" id="paper-wrap">
@@ -121,7 +120,7 @@ let speedTextSize = 1;
 let pairMode = true;
 let applyShadow = false;
 let shadowAngle = 0;
-let backgroundMode = 0;
+let backgroundMode = 1;
 let lastInk = inkSelect.value;
 let currentPage = 0;
 let selectedWordIds = new Set<number>();
