@@ -21,12 +21,12 @@ app.innerHTML = `
     </header>
     <section class="workspace">
       <div class="editor panel">
-        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="rotation-correction" type="button" aria-pressed="true">Rotation correction</button><button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button></div>
+        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button></div>
         <div id="speed-settings" class="speed-settings">
-          <div><label for="word-spacing">Word spacing <output id="word-spacing-value">20 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="20"></div>
-          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">3 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="3"></div>
+          <div><label for="word-spacing">Word spacing <output id="word-spacing-value">6 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="6"></div>
+          <div><label for="line-spacing">Line spacing <output id="line-spacing-value">2 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="2"></div>
           <div><label for="top-spacing">Top spacing <output id="top-spacing-value">115 px</output></label><input id="top-spacing" type="range" min="20" max="180" step="5" value="115"></div>
-          <div><label for="left-spacing">Left spacing <output id="left-spacing-value">111 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="111"></div>
+          <div><label for="left-spacing">Left spacing <output id="left-spacing-value">109 px</output></label><input id="left-spacing" type="range" min="20" max="220" step="1" value="109"></div>
         </div>
         <div class="text-input-heading"><label for="text">Your text</label></div>
         <div id="text" class="text-editor" contenteditable="plaintext-only" role="textbox" aria-label="Your text" aria-multiline="true" spellcheck="false">The quick brown fox jumps over the lazy dog.
@@ -43,6 +43,7 @@ This is a handwriting sample generated with Longhand. Type anything you want in 
         </div>
         <div class="actions">
           <button id="generate" class="primary" disabled>Generate pages</button>
+          <button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button>
           <button id="regenerate" type="button" title="Regenerate selected word or pair (Ctrl+R)" disabled>Regenerate</button>
           <button id="download" disabled>Download all pages (.zip)</button>
         </div>
@@ -74,7 +75,6 @@ const $ = <T extends Element>(selector: string) => document.querySelector<T>(sel
 const textArea = $("#text") as HTMLDivElement;
 const styleSelect = $("#style") as HTMLSelectElement;
 const inkSelect = $("#ink") as HTMLSelectElement;
-const rotationCorrectionButton = $("#rotation-correction") as HTMLButtonElement;
 const pairModeButton = $("#pair-mode") as HTMLButtonElement;
 const applyShadowButton = $("#apply-shadow") as HTMLButtonElement;
 const wordSpacing = $("#word-spacing") as HTMLInputElement;
@@ -118,7 +118,6 @@ let model: CalligrapherModel | null = null;
 let pages: PageDocument[] = [];
 let speedWords: SpeedWord[] | null = null;
 let speedTextSize = 1;
-let rotationCorrection = true;
 let pairMode = true;
 let applyShadow = false;
 let shadowAngle = 0;
@@ -335,7 +334,6 @@ async function buildSpeedWords(
   inputScales: number[],
   style: number,
   groupSingles: boolean,
-  deskewWords: boolean,
   onProgress: (percent: number, message: string) => void,
 ): Promise<SpeedWord[]> {
   const tokens: Array<{ text: string; start: number; end: number; localScale: number; paragraphEnd: boolean }> = [...input.matchAll(/\S+/g)].map((match) => {
@@ -384,8 +382,7 @@ async function buildSpeedWords(
   let completed = 0;
   for (const token of groups) {
     const offsets = activeModel.write(token.text, { bias: 0.6, style, seed: seed + completed });
-    const rawLine = offsetsToLine(offsets);
-    const line = deskewWords ? deskewWordLine(rawLine) : rawLine;
+    const line = offsetsToLine(offsets);
     const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 }));
     const baseline = Math.max(0, Math.min(layout.height, baselineInSvg(line)));
     output.push({
@@ -398,47 +395,6 @@ async function buildSpeedWords(
   }
   onProgress(90, "Placing words on pages...");
   return output;
-}
-function deskewWordLine(line: ReturnType<typeof offsetsToLine>): ReturnType<typeof offsetsToLine> {
-  const points = line.strokes.flatMap((stroke) => stroke.points).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
-  if (points.length < 12) return line;
-  const minX = Math.min(...points.map(([x]) => x)); const maxX = Math.max(...points.map(([x]) => x));
-  const width = maxX - minX;
-  if (width <= 1) return line;
-  const binCount = Math.max(4, Math.min(64, Math.ceil(width / 8)));
-  const bins = Array.from({ length: binCount }, () => [] as number[]);
-  for (const [x, y] of points) bins[Math.min(binCount - 1, Math.floor((x - minX) / width * binCount))].push(y);
-  const samples = bins.map((bin, index) => ({ bin, index })).filter(({ bin }) => bin.length >= 2).map(({ bin, index }) => {
-    bin.sort((a, b) => a - b);
-    return [minX + (index + 0.5) * width / binCount, bin[Math.floor((bin.length - 1) * 0.72)]] as const;
-  });
-  if (samples.length < 4) return line;
-  const fit = (weights: number[]) => {
-    const total = weights.reduce((sum, value) => sum + value, 0);
-    const meanX = samples.reduce((sum, point, index) => sum + point[0] * weights[index], 0) / total;
-    const meanY = samples.reduce((sum, point, index) => sum + point[1] * weights[index], 0) / total;
-    const xx = samples.reduce((sum, point, index) => sum + weights[index] * (point[0] - meanX) ** 2, 0);
-    const xy = samples.reduce((sum, point, index) => sum + weights[index] * (point[0] - meanX) * (point[1] - meanY), 0);
-    return { slope: xx > 1e-8 ? xy / xx : 0, intercept: meanY - (xx > 1e-8 ? xy / xx : 0) * meanX };
-  };
-  let weights = samples.map(() => 1); let regression = fit(weights);
-  for (let iteration = 0; iteration < 6; iteration++) {
-    const residuals = samples.map(([x, y]) => Math.abs(y - regression.slope * x - regression.intercept));
-    const sortedResiduals = [...residuals].sort((a, b) => a - b);
-    const scale = Math.max(0.75, sortedResiduals[Math.floor(sortedResiduals.length / 2)] * 1.4826);
-    const huberLimit = 1.5 * scale;
-    weights = residuals.map((residual) => residual <= huberLimit ? 1 : huberLimit / residual);
-    regression = fit(weights);
-  }
-  const angle = Math.max(-12, Math.min(12, Math.atan(regression.slope) * 180 / Math.PI)) * Math.PI / 180;
-  if (Math.abs(angle) < 0.25 * Math.PI / 180) return line;
-  const cos = Math.cos(angle); const sin = Math.sin(angle);
-  const centerX = points.reduce((sum, [x]) => sum + x, 0) / points.length;
-  const centerY = points.reduce((sum, [, y]) => sum + y, 0) / points.length;
-  return { strokes: line.strokes.map((stroke) => ({ points: stroke.points.map(([x, y]) => {
-    const dx = x - centerX; const dy = y - centerY;
-    return [centerX + dx * cos + dy * sin, centerY + dy * cos - dx * sin] as [number, number];
-  }) })) };
 }
 function composeSpeedPages(words: SpeedWord[], size: number, wordGap: number, lineGap: number, topMargin: number, leftMargin: number): PageDocument[] {
   const availableW = PAGE_W - leftMargin - 60;
@@ -655,10 +611,6 @@ pairModeButton.addEventListener("click", () => {
   pairMode = !pairMode;
   pairModeButton.setAttribute("aria-pressed", String(pairMode));
 });
-rotationCorrectionButton.addEventListener("click", () => {
-  rotationCorrection = !rotationCorrection;
-  rotationCorrectionButton.setAttribute("aria-pressed", String(rotationCorrection));
-});
 applyShadowButton.addEventListener("click", () => {
   applyShadow = !applyShadow;
   if (applyShadow) shadowAngle = Math.random() * 360;
@@ -686,13 +638,13 @@ generateButton.addEventListener("click", async () => {
   if (!model) return;
   const beforeGeneration = captureDocument();
   generateButton.disabled = true; regenerateButton.disabled = true; downloadButton.disabled = true;
-  pairModeButton.disabled = true; rotationCorrectionButton.disabled = true; applyShadowButton.disabled = true; wordSpacing.disabled = true; lineSpacing.disabled = true; topSpacing.disabled = true; leftSpacing.disabled = true;
+  pairModeButton.disabled = true; applyShadowButton.disabled = true; wordSpacing.disabled = true; lineSpacing.disabled = true; topSpacing.disabled = true; leftSpacing.disabled = true;
   generationProgress.hidden = false; progressFill.style.width = "0%"; progressPercent.textContent = "0%";
   setStatus("Starting generation...");
   try {
     const report = (percent: number, message: string) => { progressFill.style.width = `${percent}%`; progressPercent.textContent = `${percent}%`; setStatus(message); };
     const editor = readEditorText();
-    speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, rotationCorrection, report);
+    speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, report);
     speedTextSize = Number(textSize.value) / 100;
     pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value), Number(topSpacing.value), Number(leftSpacing.value));
     pushUndo(beforeGeneration);
@@ -702,7 +654,7 @@ generateButton.addEventListener("click", async () => {
     setStatus("");
   } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
   finally {
-    generateButton.disabled = false; pairModeButton.disabled = false; rotationCorrectionButton.disabled = false; applyShadowButton.disabled = false;
+    generateButton.disabled = false; pairModeButton.disabled = false; applyShadowButton.disabled = false;
     wordSpacing.disabled = false; lineSpacing.disabled = false; topSpacing.disabled = false; leftSpacing.disabled = false;
     regenerateButton.disabled = !pages[currentPage]?.words.some((placed) => selectedWordIds.has(placed.word.id));
     downloadButton.disabled = pages.length === 0;
@@ -828,8 +780,7 @@ async function regenerateSelectedWords() {
     setStatus(`Regenerating ${selected.length} word${selected.length === 1 ? "" : " groups"}...`);
     for (const placed of selected) {
       const offsets = model.write(placed.word.text, { bias: 0.6, style: placed.word.style, seed: Math.floor(Math.random() * 1_000_000) });
-      const rawLine = offsetsToLine(offsets);
-      const line = rotationCorrection ? deskewWordLine(rawLine) : rawLine;
+      const line = offsetsToLine(offsets);
       const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 }));
       placed.word.width = layout.width; placed.word.height = layout.height; placed.word.baseline = Math.max(0, Math.min(layout.height, baselineInSvg(line))); placed.word.body = layout.body;
       changed = true;
