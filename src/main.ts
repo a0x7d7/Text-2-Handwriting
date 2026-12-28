@@ -11,6 +11,7 @@ const MARGIN_TOP = 70;
 const MARGIN_BOTTOM = 65;
 const PAPER = "#fffefb";
 const BASE_INK = "#000000";
+const RIBBON_WIDTH = 1.35;
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -18,10 +19,14 @@ app.innerHTML = `
   <main class="shell">
     <header>
       <h1>Text 2 Handwriting</h1>
+      <p class="support">you can support me at <a href="https://buymeacoffee.com/cofei" target="_blank" rel="noopener noreferrer">buymeacoffee.com/cofei</a></p>
     </header>
     <section class="workspace">
       <div class="editor panel">
-        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button></div>
+        <div class="mode-toolbar"><button id="pair-mode" type="button" aria-pressed="true">Pair mode</button><button id="strikethrough-mode" type="button" aria-pressed="false">Strikethroughs</button></div>
+        <div id="strikethrough-settings" class="speed-settings" hidden>
+          <div><label for="strikethrough-rate">Strikethrough rate <output id="strikethrough-rate-value">5%</output></label><input id="strikethrough-rate" type="range" min="0" max="100" step="0.1" value="6.2" data-rate="0.05"></div>
+        </div>
         <div id="speed-settings" class="speed-settings">
           <div><label for="word-spacing">Word spacing <output id="word-spacing-value">8 px</output></label><input id="word-spacing" type="range" min="0" max="48" step="1" value="8"></div>
           <div><label for="line-spacing">Line spacing <output id="line-spacing-value">5 px</output></label><input id="line-spacing" type="range" min="0" max="72" step="1" value="5"></div>
@@ -43,7 +48,8 @@ This is a handwriting sample generated with Longhand. Type anything you want in 
         </div>
         <div class="actions">
           <button id="generate" class="primary" disabled>Generate pages</button>
-          <button id="regenerate" type="button" title="Regenerate selected word or pair (Ctrl+R)" disabled>Regenerate</button>
+          <button id="apply-shadow" type="button" aria-pressed="false">Apply shadow</button>
+          <button id="download-page" type="button" title="Download the currently displayed page as a PNG" disabled>Download page (.png)</button>
           <button id="download" disabled>Download all pages (.zip)</button>
         </div>
         <div id="generation-progress" class="generation-progress" hidden>
@@ -66,8 +72,23 @@ This is a handwriting sample generated with Longhand. Type anything you want in 
           <div id="placeholder" class="placeholder">Your handwritten pages will appear here.</div>
         </div>
       </div>
+      <aside class="how-to panel">
+        <h2>How to use</h2>
+        <div class="how-to-content">
+          <ul>
+            <li>Type or paste your text.</li>
+            <li>Choose a handwriting style, ink colour and text size.</li>
+            <li>Adjust word, line, top and left spacing.</li>
+            <li>Turn on Pair mode or Strikethroughs. Toggle Apply shadow if you want a page shadow.</li>
+            <li>Click Generate pages.</li>
+            <li>Click or drag to select words. Drag to move; use the handles to resize or rotate.</li>
+            <li>Press Ctrl+R to regenerate selected words.</li>
+            <li>Switch between lined and blank paper with the arrows above the preview.</li>
+            <li>Download the current page as a PNG or all pages as a ZIP.</li>
+          </ul>
+        </div>
+      </aside>
     </section>
-    <footer>you can support me at <a href="https://buymeacoffee.com/cofei" target="_blank" rel="noopener noreferrer">buymeacoffee.com/cofei</a></footer>
   </main>`;
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -75,6 +96,10 @@ const textArea = $("#text") as HTMLDivElement;
 const styleSelect = $("#style") as HTMLSelectElement;
 const inkSelect = $("#ink") as HTMLSelectElement;
 const pairModeButton = $("#pair-mode") as HTMLButtonElement;
+const strikethroughModeButton = $("#strikethrough-mode") as HTMLButtonElement;
+const strikethroughSettings = $("#strikethrough-settings") as HTMLDivElement;
+const strikethroughRate = $("#strikethrough-rate") as HTMLInputElement;
+const strikethroughRateValue = $("#strikethrough-rate-value") as HTMLOutputElement;
 const applyShadowButton = $("#apply-shadow") as HTMLButtonElement;
 const wordSpacing = $("#word-spacing") as HTMLInputElement;
 const wordSpacingValue = $("#word-spacing-value") as HTMLOutputElement;
@@ -90,7 +115,7 @@ const backgroundName = $("#background-name") as HTMLSpanElement;
 const textSize = $("#text-size") as HTMLInputElement;
 const textSizeValue = $("#text-size-value") as HTMLOutputElement;
 const generateButton = $("#generate") as HTMLButtonElement;
-const regenerateButton = $("#regenerate") as HTMLButtonElement;
+const downloadPageButton = $("#download-page") as HTMLButtonElement;
 const downloadButton = $("#download") as HTMLButtonElement;
 const prevButton = $("#prev-page") as HTMLButtonElement;
 const nextButton = $("#next-page") as HTMLButtonElement;
@@ -109,7 +134,8 @@ const zoomInButton = $("#zoom-in") as HTMLButtonElement;
 const zoomFitButton = $("#zoom-fit") as HTMLButtonElement;
 const zoomLevel = $("#zoom-level") as HTMLSpanElement;
 
-interface SpeedWord { id: number; text: string; style: number; width: number; height: number; baseline: number; body: string; paragraphEnd: boolean; localScale: number; postScale: number; offsetX: number; offsetY: number; rotation: number }
+type WordType = "word" | "struck-through";
+interface SpeedWord { id: number; text: string; wordType: WordType; style: number; width: number; height: number; baseline: number; body: string; strikeSvg: string; paragraphEnd: boolean; localScale: number; postScale: number; offsetX: number; offsetY: number; rotation: number }
 interface PlacedWord { word: SpeedWord; x: number; y: number; width: number; height: number; scale: number }
 interface PageDocument { svg: string; words: PlacedWord[] }
 interface DocumentSnapshot { speedWords: SpeedWord[] | null; pages: PageDocument[]; currentPage: number; selectedWordIds: number[]; textSize: string; wordSpacing: string; lineSpacing: string; topSpacing: string; leftSpacing: string; ink: string; backgroundMode: number }
@@ -118,7 +144,9 @@ let pages: PageDocument[] = [];
 let speedWords: SpeedWord[] | null = null;
 let speedTextSize = 1;
 let pairMode = true;
+let strikethroughsEnabled = false;
 let applyShadow = false;
+let regeneratingSelectedWords = false;
 let shadowAngle = 0;
 let backgroundMode = 1;
 let lastInk = inkSelect.value;
@@ -178,7 +206,7 @@ function restoreDocument(snapshot: DocumentSnapshot) {
   textSizeValue.value = `${textSize.value}%`; textSizeValue.textContent = `${textSize.value}%`;
   updateSpacingOutputs();
   if (pages.length) { pageStage.hidden = false; placeholder.hidden = true; renderCurrentPage(); } else {
-    regenerateButton.disabled = true; downloadButton.disabled = true; prevButton.disabled = true; nextButton.disabled = true;
+    downloadPageButton.disabled = true; downloadButton.disabled = true; prevButton.disabled = true; nextButton.disabled = true;
     pageNumber.textContent = "Page 0 of 0"; pageInfo.textContent = "No pages yet";
     pageStage.hidden = true; placeholder.hidden = false; applyPageZoom();
   }
@@ -257,7 +285,7 @@ async function buildPages(
   const measureWidth = (text: string, lineSeed: number) => {
     const offsets = activeModel.write(text, { bias: 0.6, style, seed: lineSeed });
     const line = alignLine(offsetsToLine(offsets));
-    const svg = lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 });
+    const svg = lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: RIBBON_WIDTH });
     return innerSvg(svg).width;
   };
 
@@ -308,10 +336,10 @@ async function buildPages(
     }
     const offsets = activeModel.write(row.text, { bias: 0.6, style, seed: seed + renderedLines });
     const line = alignLine(offsetsToLine(offsets));
-    const raw = lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 });
+    const raw = lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: RIBBON_WIDTH });
     const rawLayout = innerSvg(raw);
     const scale = Math.min(size, availableW / rawLayout.width);
-    const rendered = lineToSvg(line, { renderer: "ribbon", scale, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 * scale });
+    const rendered = lineToSvg(line, { renderer: "ribbon", scale, padding: 2, ink: BASE_INK, ribbonWidth: RIBBON_WIDTH * scale });
     const layout = innerSvg(rendered);
     const gap = row.paragraphGap ? 10 * size : 0;
     const lineHeight = layout.height + 8 * size + gap;
@@ -333,6 +361,8 @@ async function buildSpeedWords(
   inputScales: number[],
   style: number,
   groupSingles: boolean,
+  correctionsEnabled: boolean,
+  correctionRate: number,
   onProgress: (percent: number, message: string) => void,
 ): Promise<SpeedWord[]> {
   const tokens: Array<{ text: string; start: number; end: number; localScale: number; paragraphEnd: boolean }> = [...input.matchAll(/\S+/g)].map((match) => {
@@ -375,25 +405,91 @@ async function buildSpeedWords(
     }
     groups.push({ ...token, partCount: 1 });
   }
-  const total = groups.length;
+  const correctionPairs = [
+    ["a", "o"], ["a", "d"], ["a", "e"], ["a", "c"], ["a", "u"],
+    ["b", "d"], ["b", "h"], ["b", "l"], ["b", "p"],
+    ["c", "e"], ["c", "o"], ["d", "p"], ["e", "i"], ["e", "l"], ["e", "o"],
+    ["f", "t"], ["g", "j"], ["g", "q"], ["g", "y"], ["h", "k"], ["h", "n"],
+    ["i", "j"], ["i", "l"], ["i", "t"], ["k", "h"], ["l", "t"],
+    ["m", "n"], ["m", "w"], ["n", "h"], ["n", "r"], ["n", "u"],
+    ["o", "c"], ["o", "q"], ["o", "u"], ["p", "b"], ["p", "q"],
+    ["q", "g"], ["q", "p"], ["r", "s"], ["r", "v"], ["s", "f"], ["s", "z"],
+    ["t", "f"], ["u", "v"], ["v", "w"], ["v", "y"], ["w", "m"], ["x", "k"], ["z", "s"],
+  ] as const;
+  const alternatives = new Map<string, Set<string>>();
+  for (const [first, second] of correctionPairs) {
+    alternatives.set(first, new Set([...(alternatives.get(first) ?? []), second]));
+    alternatives.set(second, new Set([...(alternatives.get(second) ?? []), first]));
+  }
+  const specs: Array<(typeof groups)[number] & { wordType: WordType }> = [];
+  for (const token of groups) {
+    let typo: string | null = null;
+    if (correctionsEnabled && correctionRate > 0 && Math.random() < correctionRate) {
+      const letters = [...token.text].map((character, index) => ({ character, index })).filter(({ character }) => /[a-z]/i.test(character));
+      const middleStart = Math.floor(letters.length / 4);
+      const middleEnd = Math.ceil(letters.length * 3 / 4);
+      const middleLetters = letters.length > 4 ? letters.slice(middleStart, middleEnd) : [];
+      const selected = middleLetters[Math.floor(Math.random() * middleLetters.length)];
+      const choices = selected ? [...(alternatives.get(selected.character.toLowerCase()) ?? [])] : [];
+      if (selected && choices.length) {
+        const mistaken = choices[Math.floor(Math.random() * choices.length)];
+        const replacement = selected.character === selected.character.toUpperCase() ? mistaken.toUpperCase() : mistaken;
+        typo = token.text.slice(0, selected.index) + replacement;
+      }
+    }
+    if (typo) specs.push({ ...token, text: typo, paragraphEnd: false, wordType: "struck-through" });
+    specs.push({ ...token, wordType: "word" });
+  }
+  const total = specs.length;
   const output: SpeedWord[] = [];
   const seed = Math.floor(Math.random() * 1_000_000);
   let completed = 0;
-  for (const token of groups) {
+  for (const token of specs) {
     const offsets = activeModel.write(token.text, { bias: 0.6, style, seed: seed + completed });
     const line = offsetsToLine(offsets);
-    const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 }));
+    const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: RIBBON_WIDTH }));
     const baseline = Math.max(0, Math.min(layout.height, baselineInSvg(line)));
     output.push({
-      id: nextWordId++, text: token.text, style, width: layout.width, height: layout.height, baseline, body: layout.body,
+      id: nextWordId++, text: token.text, wordType: token.wordType, style, width: layout.width, height: layout.height, baseline, body: layout.body,
+      strikeSvg: token.wordType === "struck-through" ? makeStrikethroughSvg(layout.width, layout.height) : "",
       paragraphEnd: token.paragraphEnd, localScale: token.localScale, postScale: 1, offsetX: 0, offsetY: 0, rotation: 0,
     });
     completed++;
-    onProgress(Math.round(completed / total * 88), `Drawing word groups · ${completed} of ${total}`);
+    onProgress(Math.round(completed / total * 88), `Drawing words · ${completed} of ${total}`);
     if (completed % 8 === 0) await yieldToBrowser();
   }
   onProgress(90, "Placing words on pages...");
   return output;
+}
+function makeStrikethroughSvg(width: number, height: number): string {
+  const strokes = 2 + Math.floor(Math.random() * 2);
+  const paths: string[] = [];
+  for (let index = 0; index < strokes; index++) {
+    const startX = -width * (0.015 + Math.random() * 0.045);
+    const endX = width * (1.01 + Math.random() * 0.045);
+    const spacing = strokes > 1 ? index / (strokes - 1) : 0.5;
+    const middleY = height * (0.32 + spacing * 0.36 + (Math.random() - 0.5) * 0.04);
+    const tilt = (Math.random() - 0.5) * height * 0.4;
+    const pointCount = 4 + Math.floor(Math.random() * 2);
+    const points = Array.from({ length: pointCount }, (_, pointIndex) => {
+      const progress = pointIndex / (pointCount - 1);
+      const x = startX + (endX - startX) * progress + (Math.random() - 0.5) * width * 0.025;
+      const y = middleY + tilt * (progress - 0.5) + (Math.random() - 0.5) * height * 0.075;
+      return { x, y };
+    });
+    let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+    for (let pointIndex = 0; pointIndex < points.length - 1; pointIndex++) {
+      const previous = points[Math.max(0, pointIndex - 1)];
+      const first = points[pointIndex];
+      const second = points[pointIndex + 1];
+      const next = points[Math.min(points.length - 1, pointIndex + 2)];
+      const control1 = { x: first.x + (second.x - previous.x) / 6, y: first.y + (second.y - previous.y) / 6 };
+      const control2 = { x: second.x - (next.x - first.x) / 6, y: second.y - (next.y - first.y) / 6 };
+      d += ` C ${control1.x.toFixed(1)} ${control1.y.toFixed(1)} ${control2.x.toFixed(1)} ${control2.y.toFixed(1)} ${second.x.toFixed(1)} ${second.y.toFixed(1)}`;
+    }
+    paths.push(`<path d="${d}" fill="none" stroke="${BASE_INK}" stroke-width="${RIBBON_WIDTH}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${(0.94 + Math.random() * 0.06).toFixed(2)}"/>`);
+  }
+  return paths.join("");
 }
 function composeSpeedPages(words: SpeedWord[], size: number, wordGap: number, lineGap: number, topMargin: number, leftMargin: number): PageDocument[] {
   const availableW = PAGE_W - leftMargin - 60;
@@ -442,7 +538,7 @@ function composeSpeedPages(words: SpeedWord[], size: number, wordGap: number, li
   return output;
 }
 function wordSvgMarkup(placed: PlacedWord): string {
-  return `<svg x="${placed.x.toFixed(1)}" y="${placed.y.toFixed(1)}" width="${placed.width.toFixed(1)}" height="${placed.height.toFixed(1)}" viewBox="0 0 ${placed.word.width} ${placed.word.height}" overflow="visible">${placed.word.body}</svg>`;
+  return `<svg x="${placed.x.toFixed(1)}" y="${placed.y.toFixed(1)}" width="${placed.width.toFixed(1)}" height="${placed.height.toFixed(1)}" viewBox="0 0 ${placed.word.width} ${placed.word.height}" overflow="visible">${placed.word.body}${placed.word.strikeSvg}</svg>`;
 }
 function recolor(markup: string): string { return markup.replaceAll(BASE_INK, inkSelect.value); }
 function pageBackgroundSvg(): string {
@@ -485,7 +581,7 @@ function serializePage(page: PageDocument, hitTargets = false): string {
     const centerX = x + placed.width / 2; const centerY = y + placed.height / 2;
     const rotation = word.rotation || 0;
     const transform = rotation ? ` transform="rotate(${rotation.toFixed(2)} ${centerX.toFixed(1)} ${centerY.toFixed(1)})"` : "";
-    const ink = `<svg x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${placed.width.toFixed(1)}" height="${placed.height.toFixed(1)}" viewBox="0 0 ${word.width} ${word.height}" overflow="visible">${word.body}</svg>`;
+    const ink = `<svg x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${placed.width.toFixed(1)}" height="${placed.height.toFixed(1)}" viewBox="0 0 ${word.width} ${word.height}" overflow="visible">${word.body}${word.strikeSvg}</svg>`;
     const hit = hitTargets ? `<rect class="word-hit" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${placed.width.toFixed(1)}" height="${placed.height.toFixed(1)}" fill="transparent"/>` : "";
     return `<g${hitTargets ? ` data-word-id="${word.id}"` : ""}${transform}>${ink}${hit}</g>`;
   }).join("");
@@ -508,7 +604,6 @@ function serializePage(page: PageDocument, hitTargets = false): string {
 function renderOverlay() {
   const page = pages[currentPage];
   if (!page) return;
-  regenerateButton.disabled = !page.words.some((placed) => selectedWordIds.has(placed.word.id));
   page.svg = recolor(serializePage(page));
   const content = serializePage(page, true).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
   preview.innerHTML = recolor(content);
@@ -520,6 +615,7 @@ function renderCurrentPage() {
   pageNumber.textContent = `Page ${currentPage + 1} of ${pages.length}`;
   pageInfo.textContent = `A4 · ${pages.length} page${pages.length === 1 ? "" : "s"}`;
   prevButton.disabled = currentPage === 0; nextButton.disabled = currentPage === pages.length - 1;
+  downloadPageButton.disabled = false;
   downloadButton.disabled = false;
   applyPageZoom();
 }
@@ -610,6 +706,21 @@ pairModeButton.addEventListener("click", () => {
   pairMode = !pairMode;
   pairModeButton.setAttribute("aria-pressed", String(pairMode));
 });
+strikethroughModeButton.addEventListener("click", () => {
+  strikethroughsEnabled = !strikethroughsEnabled;
+  strikethroughModeButton.setAttribute("aria-pressed", String(strikethroughsEnabled));
+  strikethroughSettings.hidden = !strikethroughsEnabled;
+});
+strikethroughRate.addEventListener("input", () => {
+  const position = Number(strikethroughRate.value) / 100;
+  const maxRate = 0.25;
+  const easing = (1 - 2 ** (-5 * position)) / (1 - 2 ** -5);
+  const rate = maxRate * easing;
+  strikethroughRate.dataset.rate = String(rate);
+  const displayedRate = position === 0 || position === 1 ? (rate * 100).toFixed(0) : (rate * 100).toFixed(1);
+  strikethroughRateValue.value = `${displayedRate}%`;
+  strikethroughRateValue.textContent = strikethroughRateValue.value;
+});
 applyShadowButton.addEventListener("click", () => {
   applyShadow = !applyShadow;
   if (applyShadow) shadowAngle = Math.random() * 360;
@@ -636,14 +747,14 @@ inkSelect.addEventListener("change", () => {
 generateButton.addEventListener("click", async () => {
   if (!model) return;
   const beforeGeneration = captureDocument();
-  generateButton.disabled = true; regenerateButton.disabled = true; downloadButton.disabled = true;
-  pairModeButton.disabled = true; applyShadowButton.disabled = true; wordSpacing.disabled = true; lineSpacing.disabled = true; topSpacing.disabled = true; leftSpacing.disabled = true;
+  generateButton.disabled = true; downloadPageButton.disabled = true; downloadButton.disabled = true;
+  pairModeButton.disabled = true; strikethroughModeButton.disabled = true; strikethroughRate.disabled = true; applyShadowButton.disabled = true; wordSpacing.disabled = true; lineSpacing.disabled = true; topSpacing.disabled = true; leftSpacing.disabled = true;
   generationProgress.hidden = false; progressFill.style.width = "0%"; progressPercent.textContent = "0%";
   setStatus("Starting generation...");
   try {
     const report = (percent: number, message: string) => { progressFill.style.width = `${percent}%`; progressPercent.textContent = `${percent}%`; setStatus(message); };
     const editor = readEditorText();
-    speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, report);
+    speedWords = await buildSpeedWords(model, editor.text, editor.scales, Number(styleSelect.value), pairMode, strikethroughsEnabled, Number(strikethroughRate.dataset.rate ?? 0), report);
     speedTextSize = Number(textSize.value) / 100;
     pages = composeSpeedPages(speedWords, speedTextSize, Number(wordSpacing.value), Number(lineSpacing.value) - 8, Number(topSpacing.value), Number(leftSpacing.value));
     pushUndo(beforeGeneration);
@@ -653,9 +764,9 @@ generateButton.addEventListener("click", async () => {
     setStatus("");
   } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
   finally {
-    generateButton.disabled = false; pairModeButton.disabled = false; applyShadowButton.disabled = false;
+    generateButton.disabled = false; pairModeButton.disabled = false; strikethroughModeButton.disabled = false; strikethroughRate.disabled = false; applyShadowButton.disabled = false;
     wordSpacing.disabled = false; lineSpacing.disabled = false; topSpacing.disabled = false; leftSpacing.disabled = false;
-    regenerateButton.disabled = !pages[currentPage]?.words.some((placed) => selectedWordIds.has(placed.word.id));
+    downloadPageButton.disabled = !pages[currentPage];
     downloadButton.disabled = pages.length === 0;
   }
 });
@@ -770,18 +881,19 @@ preview.addEventListener("pointermove", (event) => {
   renderOverlay();
 });
 async function regenerateSelectedWords() {
-  if (!model) return;
+  if (!model || regeneratingSelectedWords) return;
   const selected = pages[currentPage]?.words.filter((placed) => selectedWordIds.has(placed.word.id)) ?? [];
   if (!selected.length) return;
   const before = captureDocument(); let changed = false;
   try {
-    regenerateButton.disabled = true;
+    regeneratingSelectedWords = true;
     setStatus(`Regenerating ${selected.length} word${selected.length === 1 ? "" : " groups"}...`);
     for (const placed of selected) {
       const offsets = model.write(placed.word.text, { bias: 0.6, style: placed.word.style, seed: Math.floor(Math.random() * 1_000_000) });
       const line = offsetsToLine(offsets);
-      const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: 1.35 }));
+      const layout = innerSvg(lineToSvg(line, { renderer: "ribbon", scale: 1, padding: 2, ink: BASE_INK, ribbonWidth: RIBBON_WIDTH }));
       placed.word.width = layout.width; placed.word.height = layout.height; placed.word.baseline = Math.max(0, Math.min(layout.height, baselineInSvg(line))); placed.word.body = layout.body;
+      placed.word.strikeSvg = placed.word.wordType === "struck-through" ? makeStrikethroughSvg(layout.width, layout.height) : "";
       changed = true;
     }
     if (changed) pushUndo(before);
@@ -790,9 +902,8 @@ async function regenerateSelectedWords() {
     if (changed) pushUndo(before);
     renderOverlay(); setStatus(error instanceof Error ? error.message : String(error));
   }
-  finally { regenerateButton.disabled = !pages[currentPage]?.words.some((placed) => selectedWordIds.has(placed.word.id)); }
+  finally { regeneratingSelectedWords = false; }
 }
-regenerateButton.addEventListener("click", () => void regenerateSelectedWords());
 document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase(); const mod = event.ctrlKey || event.metaKey;
   const editingText = textArea.contains(document.activeElement);
@@ -811,7 +922,7 @@ preview.addEventListener("pointercancel", () => { dragState = null; resizeState 
 document.addEventListener("pointerdown", (event) => {
   const target = event.target as Node;
   const clickedInsidePreview = event.composedPath().includes(preview);
-  if (selectedWordIds.size && !clickedInsidePreview && !regenerateButton.contains(target)) {
+  if (selectedWordIds.size && !clickedInsidePreview) {
     selectedWordIds.clear();
     if (pages.length) renderOverlay();
   }
@@ -833,6 +944,19 @@ downloadButton.addEventListener("click", async () => {
     downloadBlob(makeZip(files), "longhand-pages.zip"); setStatus(`Downloaded longhand-pages.zip (${pages.length} pages).`);
   } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
   finally { downloadButton.disabled = false; }
+});
+downloadPageButton.addEventListener("click", async () => {
+  const pageIndex = currentPage;
+  const page = pages[pageIndex];
+  if (!page) return;
+  downloadPageButton.disabled = true;
+  setStatus(`Rendering page ${pageIndex + 1}...`);
+  try {
+    const blob = await pageToPng(page);
+    downloadBlob(blob, `longhand-page-${String(pageIndex + 1).padStart(2, "0")}.png`);
+    setStatus(`Downloaded page ${pageIndex + 1}.`);
+  } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
+  finally { downloadPageButton.disabled = !pages[currentPage]; }
 });
 (async () => {
   try { model = await loadModel(); setStatus(""); generateButton.disabled = false; }
